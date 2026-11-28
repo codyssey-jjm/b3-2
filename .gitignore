@@ -1,3 +1,4 @@
 .agents/
 plan/
 AGENTS.md
+__pycache__/
