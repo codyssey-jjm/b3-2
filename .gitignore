@@ -3,3 +3,4 @@ plan/
 AGENTS.md
 __pycache__/
 review/
+/.env
