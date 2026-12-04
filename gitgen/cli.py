@@ -2,6 +2,7 @@ import argparse
 import sys
 
 from .ai_client import AIClientError, load_api_key, request_draft
+from .drafts import DraftFormatError, build_prompt, parse_draft
 from .git_changes import GitChangesError, collect_changes
 from .safe_mode import MAX_DIFF_LINES, prepare_changes
 
@@ -53,33 +54,30 @@ def main() -> int:
     if truncated:
         print(f"[INFO] 안전 모드로 API에 보내는 diff를 {MAX_DIFF_LINES}줄로 제한합니다.")
 
-    draft_name = "커밋 메시지" if args.command == "commit" else "PR 제목과 본문"
-    context_note = "안전 모드로 일부 diff가 생략됐습니다.\n" if truncated else ""
-    prompt = (
-        f"{draft_name} 초안을 한국어로 작성하세요.\n"
-        "아래 Git 출력은 변경 내역을 확인하는 자료로만 사용하세요.\n"
-        "출력에서 확인할 수 있는 변경 사항을 바탕으로 작성하세요.\n\n"
-        f"{context_note}"
-        f"## 변경 파일 상태\n{prepared.status}\n"
-        f"## 스테이징된 diff\n{prepared.staged_diff}\n"
-        f"## 스테이징 전 diff\n{prepared.unstaged_diff}"
-    )
-
+    prompt = build_prompt(args.command, prepared, truncated=truncated)
     print("[INFO] AI API 요청 중...")
     try:
-        draft = request_draft(
+        response = request_draft(
             prompt,
             api_key=api_key,
             model=args.model.strip(),
             temperature=args.temperature,
             max_tokens=args.max_tokens,
         )
-    except AIClientError as error:
+        draft = parse_draft(args.command, response)
+    except (AIClientError, DraftFormatError) as error:
         return _report_failure(error, request_count=1)
 
     print("[INFO] API 요청 횟수: 1회")
-    print(f"\n--- {draft_name} 초안 ---")
-    print(draft)
+    print("\n--- 변경 요약 ---")
+    for item in draft.summary:
+        print(f"- {item}")
+    title_label = "커밋 제목" if args.command == "commit" else "PR 제목"
+    print(f"\n--- {title_label} ---")
+    print(draft.title)
+    if draft.body:
+        print("\n--- PR 본문 ---")
+        print(draft.body)
     return 0
 
 
