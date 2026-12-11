@@ -230,6 +230,8 @@ python main.py pr --safe-mode
 
 ```bash
 python main.py commit --safe-mode --temperature 0.0
+```
+```bash
 python main.py commit --safe-mode --temperature 1.0
 ```
 
