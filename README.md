@@ -172,9 +172,7 @@ read -rsp 'AI API 키: ' AI_API_KEY && export AI_API_KEY && printf '\n'
 스크린샷 조건 · 키를 설정하기 전, Git 변경 사항이 있는 상태에서 `python main.py commit --safe-mode` 실행  
 확인 · 키 설정 안내와 API 요청 `0회` 표시
 
-> 스크린샷 추가 위치
-
-<!-- ![API 키 누락 결과](images/missing-api-key.png) -->
+![API 키 누락 결과](screenshot/missing-api-key.png)
 
 ### 5.2. 변경 사항이 없을 때
 
@@ -185,9 +183,7 @@ read -rsp 'AI API 키: ' AI_API_KEY && export AI_API_KEY && printf '\n'
 python main.py commit --safe-mode
 ```
 
-> 스크린샷 추가 위치
-
-<!-- ![변경 사항 없음 결과](images/no-changes.png) -->
+![변경 사항 없음 결과](screenshot/no-changes.png)
 
 ### 5.3. 커밋 메시지 생성
 
@@ -206,9 +202,7 @@ feat: 커밋 메시지 출력 형식 개선
 - gitgen/cli.py: 제목과 본문을 한 구획에 출력
 ```
 
-> 스크린샷 추가 위치
-
-<!-- ![커밋 메시지 생성 결과](images/commit-draft.png) -->
+![커밋 메시지 생성 결과](screenshot/commit-draft.png)
 
 ### 5.4. PR 제목·본문 생성
 
@@ -219,29 +213,28 @@ feat: 커밋 메시지 출력 형식 개선
 python main.py pr --safe-mode
 ```
 
-> 스크린샷 추가 위치
-
-<!-- ![PR 제목 및 본문 생성 결과](images/pr-draft.png) -->
+![PR 제목 및 본문 생성 결과](screenshot/pr-draft.png)
 
 ### 5.5. `temperature` 값 비교
 
 조건 · 같은 모델과 Git 변경 사항에서 온도만 변경  
 비교 · 커밋 제목과 본문 불릿의 표현 차이
 
+**`temperature 0.0`**
+
 ```bash
 python main.py commit --safe-mode --temperature 0.0
 ```
+
+![temperature 0.0 결과](screenshot/temperature-0.0.png)
+
+**`temperature 1.0`**
+
 ```bash
 python main.py commit --safe-mode --temperature 1.0
 ```
 
-> `temperature 0.0` 스크린샷 추가 위치
-
-<!-- ![temperature 0.0 결과](images/temperature-0.png) -->
-
-> `temperature 1.0` 스크린샷 추가 위치
-
-<!-- ![temperature 1.0 결과](images/temperature-1.png) -->
+![temperature 1.0 결과](screenshot/temperature-1.0.png)
 
 ### 5.6. `max-tokens` 제한 시
 
@@ -252,6 +245,4 @@ python main.py commit --safe-mode --temperature 1.0
 python main.py pr --safe-mode --max-tokens 32
 ```
 
-> 스크린샷 추가 위치
-
-<!-- ![최대 출력 토큰 제한 결과](images/max-tokens-limit.png) -->
+![최대 출력 토큰 제한 결과](screenshot/max-tokens.png)
