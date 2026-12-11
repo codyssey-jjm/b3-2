@@ -28,7 +28,7 @@ def load_api_key() -> str:
     api_key = os.getenv("AI_API_KEY", "").strip()
     if not api_key:
         raise AIClientError(
-            "AI_API_KEY 환경변수가 설정되지 않았습니다. 부트캠프 API 키를 환경변수로 설정하세요."
+            "AI_API_KEY 환경변수가 설정되지 않았습니다. 사용할 API 키를 환경변수로 설정하세요."
         )
     if not all("!" <= character <= "~" for character in api_key):
         raise AIClientError("AI_API_KEY에 공백 또는 사용할 수 없는 문자가 있습니다.")

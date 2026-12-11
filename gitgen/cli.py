@@ -69,15 +69,12 @@ def main() -> int:
         return _report_failure(error, request_count=1)
 
     print("[INFO] API 요청 횟수: 1회")
-    print("\n--- 변경 요약 ---")
-    for item in draft.summary:
-        print(f"- {item}")
-    title_label = "커밋 제목" if args.command == "commit" else "PR 제목"
-    print(f"\n--- {title_label} ---")
-    print(draft.title)
-    if draft.body:
-        print("\n--- PR 본문 ---")
-        print(draft.body)
+    if args.command == "commit":
+        bullets = "\n".join(f"- {item}" for item in draft.summary)
+        print(f"\n== 커밋 생성 ==\n{draft.title}\n\n{bullets}")
+    else:
+        print(f"\n--- PR 제목 ---\n{draft.title}")
+        print(f"\n--- PR 본문 ---\n{draft.body}")
     return 0
 
 
