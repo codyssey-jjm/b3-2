@@ -1,131 +1,255 @@
-# Git 커밋·PR 초안 생성기
+# 내가 고친 코드 설명을 AI가 대신 써주는 도우미 만들기
 
-Git 변경 사항을 바탕으로 변경 요약, 커밋 제목, Pull Request(PR) 초안을 만드는 파이썬 CLI입니다. 변경 파일과 스테이징 전후의 diff를 수집하고, 민감정보를 마스킹한 뒤 부트캠프 AI API에 요청합니다. 결과는 터미널에서 검토하고 복사할 수 있습니다.
+## 1. 프로젝트 개요
 
-## 설치 및 준비
+Git 변경 내역을 읽고 AI로 커밋 메시지와 PR 초안을 만드는 파이썬 CLI 도구
 
-- Python 3.10 이상
-- Git
-- 부트캠프에서 발급한 API 키와 인터넷 연결
+- 변경 파일 목록과 스테이징 전후의 diff 수집
+- 부트캠프 AI API로 커밋 제목·본문과 PR 제목·본문 생성
+- 커밋 제목에 접두사 포함, 한 줄·최대 72자 검증
+- 커밋 본문에 변경 파일이나 모듈과 핵심 변경 사항을 불릿 1~2개로 요약
+- PR 제목 한 줄·최대 80자 검증
+- PR 본문을 `Why`, `What`, `How to Test`와 섹션별 불릿으로 구성
+- 전송 전 API 키·토큰 패턴·이메일 마스킹, 안전 모드에서 diff 합계 최대 200줄 제한
+- 명령당 API 요청 최대 1회, 요청 횟수와 오류 원인 표시
 
-이 저장소를 Git으로 복제한 뒤 저장소 루트에서 터미널을 엽니다. 프로그램은 Python 표준 라이브러리를 사용하므로 추가 패키지 설치 없이 실행할 수 있습니다. Windows Git Bash에서는 아래 명령으로 Python과 Git을 확인합니다.
+## 2. 디렉터리 구조
 
-```bash
-python --version
-git --version
+```text
+.
+├── main.py                        # 프로그램 실행 진입점
+├── gitgen/
+│   ├── __init__.py                # 파이썬 패키지 초기화 파일
+│   ├── cli.py                     # 명령 처리와 터미널 출력
+│   ├── git_changes.py             # Git 상태와 diff 수집
+│   ├── safe_mode.py               # 민감정보 마스킹과 diff 줄 수 제한
+│   ├── ai_client.py               # API 키 확인과 부트캠프 API 호출
+│   └── drafts.py                  # 프롬프트 구성과 초안 형식 검증
+├── .gitignore                     # 로컬 문서와 캐시 등을 Git 추적에서 제외
+└── README.md                      # 프로젝트 소개와 사용법
 ```
 
-설치 환경에 따라 Python 명령 이름이 `python3` 또는 `py`라면 아래 예시의 `python`을 해당 명령으로 바꿉니다.
+## 3. 코드 흐름
 
-## API 키 설정
-
-Windows Git Bash에서 아래 첫 줄을 실행합니다. 입력란이 나타나면 부트캠프 API 키를 붙여넣고 Enter를 누릅니다. 입력한 키는 화면에 표시되지 않습니다. 이어서 두 번째 줄을 실행합니다.
-
-```bash
-read -rsp '부트캠프 API 키: ' AI_API_KEY && printf '\n'
-export AI_API_KEY
+```mermaid
+flowchart TD
+    input["사용자 입력<br/>commit 또는 pr"] --> entry["main.py<br/>CLI 실행"]
+    entry --> cli["cli.py<br/>명령과 옵션 확인"]
+    cli --> git["git_changes.py<br/>변경 파일과 diff 수집"]
+    git --> changes{"변경 사항 확인"}
+    changes -->|없음| clean["cli.py<br/>변경 없음 안내 · API 요청 0회"]
+    changes -->|있음| key["ai_client.py<br/>AI_API_KEY 읽기"]
+    key -->|누락 또는 형식 오류| missing["cli.py<br/>키 설정 안내 · API 요청 0회"]
+    key -->|유효한 입력| safe["safe_mode.py<br/>마스킹과 diff 제한 적용"]
+    safe --> prompt["drafts.py<br/>명령별 프롬프트 구성"]
+    prompt --> api["ai_client.py<br/>부트캠프 API 요청 1회"]
+    api -->|응답 성공| draft["drafts.py<br/>응답 해석과 출력 형식 검증"]
+    api -->|요청 실패| failure["cli.py<br/>오류와 API 요청 횟수 표시"]
+    draft -->|형식 오류| failure
+    draft -->|검증 성공| output["cli.py<br/>커밋 메시지 또는 PR 초안 출력"]
 ```
 
-키 설정은 현재 터미널 세션에 적용됩니다. Python이 설정값을 읽을 수 있는지는 아래 명령으로 확인합니다.
+- `cli.py`에서 명령별 처리 순서 제어
+- 스테이징된 diff와 스테이징 전 diff를 각각 수집한 뒤 민감정보 처리
+- 모델이 반환한 JSON을 검사한 뒤 제목과 Markdown 본문 조립
+- 변경 없음이나 키 누락 시 API 호출 전 종료
+
+## 4. 모듈별 설명
+
+### 4.1. `main.py` - 실행 진입점
+
+- `gitgen.cli.main()` 호출
+- CLI의 반환값을 `SystemExit`로 전달
+
+### 4.2. `__init__.py` - 패키지 초기화
+
+- `gitgen/`을 파이썬 패키지로 구성
+- `cli.py` 등 하위 모듈 임포트의 기준 경로 제공
+
+### 4.3. `cli.py` - 명령과 옵션 처리
+
+- `argparse`로 하위 명령과 옵션 확인
+- Git 수집, 민감정보 처리, API 요청, 초안 검증 순서 제어
+- 초안·오류·요청 횟수 출력
+- 실행 환경은 Python 3.10 이상, Git, 부트캠프 API 키와 인터넷 연결
+- Git으로 복제한 저장소 루트에서 Python 표준 라이브러리로 실행
+
+| 인자 | 기본값 | 역할 |
+| --- | --- | --- |
+| `commit` | 필수 하위 명령 중 하나 | 접두사가 있는 제목과 핵심 변경 불릿 생성 |
+| `pr` | 필수 하위 명령 중 하나 | PR 제목과 본문 생성 |
+| `--model` | `gpt-5.4-mini` | 부트캠프에서 사용 가능한 채팅 모델 선택 |
+| `--temperature` | `0.2` | 생성 온도 지정 · 0 이상 2 이하 |
+| `--max-tokens` | `512` | 최대 출력 토큰 수 지정 · 1 이상의 정수 |
+| `--safe-mode` | 꺼짐 | 두 diff의 전송량을 합계 200줄로 제한 |
+
+하위 명령 뒤에 옵션 입력
+
+```bash
+python main.py commit --safe-mode
+python main.py pr --safe-mode
+python main.py pr --help
+```
+
+### 4.4. `git_changes.py` - Git 변경 사항 수집
+
+- 저장소 루트의 `.git` 확인
+- `git status`로 변경 파일 수집
+- `git diff`와 `git diff --cached`로 스테이징 전후의 diff 수집
+- 미추적 파일은 상태 목록에 포함, 파일 내용은 스테이징 후 diff에 포함
+
+| 함수 | 인자 | 역할 |
+| --- | --- | --- |
+| `_run_git()` | `*arguments` | Git 하위 명령과 옵션 전달 |
+
+### 4.5. `safe_mode.py` - 민감정보 처리와 diff 제한
+
+- 파일 상태와 두 diff에 있는 API 키, 일부 키·토큰 패턴, 이메일을 `[REDACTED]`로 마스킹
+- 안전 모드 활성 시 스테이징된 diff 우선 포함, 두 diff 합계 최대 200줄로 제한
+- 전송 전 변경 내역에 기밀이나 개인정보가 있는지 사용자 확인
+
+| `prepare_changes()` 인자 | 역할 |
+| --- | --- |
+| `changes` | 파일 상태와 두 diff를 담은 수집 결과 |
+| `api_key` | 변경 내용에서 실제 키와 일치하는 값을 마스킹하는 데 사용 |
+| `safe_mode` | diff 줄 수 제한 여부 |
+
+### 4.6. `ai_client.py` - API 요청과 응답 처리
+
+- 환경변수 `AI_API_KEY` 읽기
+- 부트캠프 Chat Completions API에 생성 요청
+- `choices[0].message.content`에서 초안 텍스트 추출
+- 인증 오류, 네트워크 오류, 토큰 한도 도달 안내
+
+| `request_draft()` 인자 | 역할 |
+| --- | --- |
+| `prompt` | 작성 지시와 가공된 Git 변경 내역 |
+| `api_key` | 부트캠프 API 인증 헤더에 사용하는 키 |
+| `model` | 요청할 채팅 모델 ID |
+| `temperature` | 모델에 전달할 생성 온도 |
+| `max_tokens` | API의 `max_completion_tokens`에 전달할 값 |
+
+### 4.7. `drafts.py` - 프롬프트와 초안 검증
+
+- 마스킹된 Git 변경 내역으로 명령별 프롬프트 구성
+- 모델 응답의 JSON과 필수 필드 확인
+- 제목의 줄바꿈 정리와 길이 제한 적용
+- PR 본문에 `Why`, `What`, `How to Test`와 각 섹션의 불릿 추가
+
+| 함수 | 인자 | 역할 |
+| --- | --- | --- |
+| `build_prompt()` | `command` | 커밋과 PR 작성 양식 선택 |
+| `build_prompt()` | `changes` | 마스킹과 전송 한도를 적용한 변경 내역 |
+| `build_prompt()` | `truncated` | 안전 모드에서 diff 일부를 생략했는지 표시 |
+| `parse_draft()` | `command` | 명령별 제목 길이와 필수 필드 선택 |
+| `parse_draft()` | `response` | 검증할 모델 응답 문자열 |
+
+<a name="출력-예시"></a>
+
+## 5. 결과
+
+<a name="api-키-설정"></a>
+
+### 5.1. API 키 설정 여부와 키 누락 확인
+
+**API 키 설정 여부 확인**
+
+환경변수에 값이 있으면 `설정됨`, 비어 있으면 `설정 안 됨` 표시. 키 값은 숨김 처리
 
 ```bash
 python -c "import os; print('설정됨' if os.getenv('AI_API_KEY', '').strip() else '설정 안 됨')"
 ```
 
-## 실행 방법
+**API 키 설정**
 
-저장소 루트에서 변경할 파일을 편집한 뒤 `git status --short`로 변경 사항을 확인합니다. 미추적 파일은 변경 목록에 표시되며, 해당 파일 내용은 스테이징한 뒤 diff에 포함됩니다.
+Windows Git Bash에서 아래 명령 실행 후 발급받은 키를 붙여넣고 Enter 입력  
+입력한 키는 화면에서 숨김 처리, 환경변수는 현재 터미널에 적용
+
+```bash
+read -rsp 'AI API 키: ' AI_API_KEY && export AI_API_KEY && printf '\n'
+```
+
+스크린샷 조건 · 키를 설정하기 전, Git 변경 사항이 있는 상태에서 `python main.py commit --safe-mode` 실행  
+확인 · 키 설정 안내와 API 요청 `0회` 표시
+
+> 스크린샷 추가 위치
+
+<!-- ![API 키 누락 결과](images/missing-api-key.png) -->
+
+### 5.2. 변경 사항이 없을 때
+
+조건 · `git status --short`의 출력이 비어 있는 상태  
+확인 · 변경 없음 안내와 API 요청 `0회`
 
 ```bash
 python main.py commit --safe-mode
+```
+
+> 스크린샷 추가 위치
+
+<!-- ![변경 사항 없음 결과](images/no-changes.png) -->
+
+### 5.3. 커밋 메시지 생성
+
+조건 · 유효한 API 키와 Git 변경 사항  
+확인 · `== 커밋 생성 ==` 구획, 접두사를 포함한 제목 한 줄, 핵심 변경 불릿 1~2개, API 요청 `1회`
+
+```bash
+python main.py commit --safe-mode
+```
+
+```text
+== 커밋 생성 ==
+feat: 커밋 메시지 출력 형식 개선
+
+- gitgen/drafts.py: 제목 접두사와 파일별 변경 설명 검증
+- gitgen/cli.py: 제목과 본문을 한 구획에 출력
+```
+
+> 스크린샷 추가 위치
+
+<!-- ![커밋 메시지 생성 결과](images/commit-draft.png) -->
+
+### 5.4. PR 제목·본문 생성
+
+조건 · 유효한 API 키와 Git 변경 사항  
+확인 · PR 제목 한 줄, `Why`·`What`·`How to Test`와 각 섹션의 불릿, API 요청 `1회`
+
+```bash
 python main.py pr --safe-mode
 ```
 
-`commit`은 변경 요약과 커밋 제목 한 줄을 출력합니다. `pr`은 변경 요약, PR 제목, Markdown 본문을 별도 구획에 표시합니다. 커밋 제목은 50자 이내를 권장하며 최대 72자, PR 제목은 최대 80자입니다. PR 본문의 `Why`, `What`, `How to Test`에는 각각 한 개 이상의 불릿이 들어갑니다.
+> 스크린샷 추가 위치
 
-### 옵션
+<!-- ![PR 제목 및 본문 생성 결과](images/pr-draft.png) -->
 
-옵션은 `commit` 또는 `pr` 뒤에 입력합니다.
+### 5.5. `temperature` 값 비교
 
-| 옵션 | 기본값 | 설명 |
-| --- | --- | --- |
-| `--model` | `gpt-5.4-mini` | 부트캠프 API에서 사용 가능한 채팅 모델 ID를 지정합니다. |
-| `--temperature` | `0.2` | 생성 온도를 0 이상 2 이하로 지정합니다. 모델에 따라 지원 범위가 다를 수 있습니다. |
-| `--max-tokens` | `512` | 최대 출력 토큰 수를 양의 정수로 지정합니다. |
-| `--safe-mode` | 꺼짐 | 스테이징된 diff를 우선해 두 diff의 합계를 최대 200줄로 제한합니다. |
+조건 · 같은 모델과 Git 변경 사항에서 온도만 변경  
+비교 · 커밋 제목과 본문 불릿의 표현 차이
 
 ```bash
-python main.py pr --model gpt-5.4-mini --temperature 0.3 --max-tokens 512 --safe-mode
-python main.py pr --help
+python main.py commit --safe-mode --temperature 0.0
+python main.py commit --safe-mode --temperature 1.0
 ```
 
-## 출력 예시
+> `temperature 0.0` 스크린샷 추가 위치
 
-아래는 `README.md`를 수정한 경우의 예시입니다. 요약과 초안은 실제 변경 내용에 따라 달라집니다.
+<!-- ![temperature 0.0 결과](images/temperature-0.png) -->
 
-### 커밋 제목
+> `temperature 1.0` 스크린샷 추가 위치
 
-```text
-[INFO] 변경 파일 목록
- M README.md
-[INFO] 스테이징 전 diff: 14줄
-[INFO] 스테이징된 diff: 0줄
-[INFO] AI API 요청 중...
-[INFO] API 요청 횟수: 1회
+<!-- ![temperature 1.0 결과](images/temperature-1.png) -->
 
---- 변경 요약 ---
-- API 키 설정과 안전 모드 사용법을 문서에 추가했습니다.
+### 5.6. `max-tokens` 제한 시
 
---- 커밋 제목 ---
-docs: 실행 및 안전 모드 사용법 추가
+조건 · 유효한 API 키와 Git 변경 사항  
+확인 · 토큰 한도 도달 시 한도 안내와 API 요청 `1회`
+
+```bash
+python main.py pr --safe-mode --max-tokens 32
 ```
 
-### PR 제목과 본문
+> 스크린샷 추가 위치
 
-```text
-[INFO] 변경 파일 목록
- M README.md
-[INFO] 스테이징 전 diff: 14줄
-[INFO] 스테이징된 diff: 0줄
-[INFO] AI API 요청 중...
-[INFO] API 요청 횟수: 1회
-
---- 변경 요약 ---
-- API 키 설정과 안전 모드 사용법을 문서에 추가했습니다.
-
---- PR 제목 ---
-API 키 설정과 안전 모드 사용법 문서화
-
---- PR 본문 ---
-## Why
-- 처음 저장소를 내려받은 사용자가 키를 설정하고 명령을 실행할 수 있도록 안내가 필요합니다.
-
-## What
-- Git Bash의 환경변수 설정 방법과 안전 모드 실행 예시를 추가했습니다.
-
-## How to Test
-- 변경 사항이 있는 저장소에서 문서의 키 설정 절차를 따른 뒤 두 생성 명령의 출력을 확인합니다.
-```
-
-## 민감정보와 API 사용량
-
-- API 키는 `AI_API_KEY` 환경변수에 설정합니다. 변경 파일 상태와 diff에서 키 값, 일부 키·토큰 패턴, 이메일 주소를 마스킹합니다. 전송 전에 변경 내용에 기밀 자료나 개인정보가 포함됐는지 확인하세요.
-- `--safe-mode`를 켜면 스테이징된 diff를 우선해 두 diff의 합계를 최대 200줄로 제한합니다. 파일 상태 목록도 변경 맥락으로 함께 전송합니다.
-- 명령당 API 요청은 최대 한 번입니다. 변경 사항이 없거나 키가 누락되면 요청 횟수는 0회입니다. 생성된 초안은 검토한 뒤 커밋이나 PR에 적용하세요.
-
-## 문제 해결
-
-| 표시되는 내용 | 확인할 사항 |
-| --- | --- |
-| `변경 사항이 없습니다.` | `git status --short`로 변경 파일이 있는지 확인합니다. |
-| `AI_API_KEY 환경변수가 설정되지 않았습니다.` | 프로그램을 실행하는 터미널에서 키 입력과 `export AI_API_KEY`를 확인합니다. |
-| `HTTP 400` | 모델 ID, 요청 형식, 해당 모델의 생성 옵션 지원 여부를 확인합니다. |
-| `HTTP 401` 또는 `HTTP 403` | 발급받은 키의 유효 여부와 모델 사용 권한을 확인합니다. |
-| `HTTP 429` | 부트캠프 API의 요청 한도와 남은 사용량을 확인합니다. |
-| 네트워크 오류 또는 시간 초과 | 인터넷 연결과 부트캠프 API에 접속할 수 있는지 확인합니다. |
-| 출력 토큰 한도 도달 | `--max-tokens` 값을 높여 실행합니다. |
-| 초안의 JSON 또는 필수 필드 오류 | 오류에 표시된 필드를 확인한 뒤 다시 실행합니다. |
-
-## GitHub 제출 확인
-
-GitHub에 작업 브랜치와 소스를 올린 뒤 저장소 웹 화면에서 `README.md`가 표시되는지 확인합니다. `main.py`와 `gitgen/`의 소스 파일, 커밋 이력, 사용한 브랜치도 함께 확인합니다.
+<!-- ![최대 출력 토큰 제한 결과](images/max-tokens-limit.png) -->
