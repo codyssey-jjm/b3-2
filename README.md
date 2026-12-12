@@ -23,7 +23,7 @@ Git 변경 내역을 읽고 AI로 커밋 메시지와 PR 초안을 만드는 파
 │   ├── cli.py                     # 명령 처리와 터미널 출력
 │   ├── git_changes.py             # Git 상태와 diff 수집
 │   ├── safe_mode.py               # 민감정보 마스킹과 diff 줄 수 제한
-│   ├── ai_client.py               # API 키 확인과 부트캠프 API 호출
+│   ├── ai_client.py               # API 키 확인 AI API 호출
 │   └── drafts.py                  # 프롬프트 구성과 초안 형식 검증
 ├── .gitignore                     # 로컬 문서와 캐시 등을 Git 추적에서 제외
 └── README.md                      # 프로젝트 소개와 사용법
@@ -42,7 +42,7 @@ flowchart TD
     key -->|누락 또는 형식 오류| missing["cli.py<br/>키 설정 안내 · API 요청 0회"]
     key -->|유효한 입력| safe["safe_mode.py<br/>마스킹과 diff 제한 적용"]
     safe --> prompt["drafts.py<br/>명령별 프롬프트 구성"]
-    prompt --> api["ai_client.py<br/>부트캠프 API 요청 1회"]
+    prompt --> api["ai_client.py<br/>AI API 요청 1회"]
     api -->|응답 성공| draft["drafts.py<br/>응답 해석과 출력 형식 검증"]
     api -->|요청 실패| failure["cli.py<br/>오류와 API 요청 횟수 표시"]
     draft -->|형식 오류| failure
